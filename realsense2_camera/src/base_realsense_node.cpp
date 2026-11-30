@@ -1071,13 +1071,15 @@ void BaseRealSenseNode::publishRawPointCloud(const rs2::depth_frame& depth, cons
     const int stride = std::max<int>(1, _node.get_parameter("pc_subsample_fct").as_int() / decimation);
     const int out_width = std::min(depth_width, orig_width / decimation) / stride;
     const int out_height = std::min(depth_height, orig_height / decimation) / stride;
+    // same layout as the stock cloud: ordered keeps the zero depth points in the grid
+    const bool ordered = _node.get_parameter("pointcloud.ordered_pc").as_bool();
     rs2::points points = _raw_pc.calculate(depth);
     const rs2::vertex* vertices = points.get_vertices();
     auto msg = std::make_unique<sensor_msgs::msg::PointCloud2>();
     msg->header.stamp = t;
     msg->header.frame_id = OPTICAL_FRAME_ID(DEPTH);
     msg->height = 1;
-    msg->is_dense = true;
+    msg->is_dense = !ordered;
     sensor_msgs::PointCloud2Modifier modifier(*msg);
     modifier.setPointCloud2FieldsByString(1, "xyz");
     modifier.resize(static_cast<size_t>(out_width) * out_height);
@@ -1091,14 +1093,15 @@ void BaseRealSenseNode::publishRawPointCloud(const rs2::depth_frame& depth, cons
         for (int x = 0; x < out_width; ++x)
         {
             const rs2::vertex& v = row[static_cast<size_t>(x) * stride];
-            if (v.z <= 0) continue;
+            if (v.z <= 0 && !ordered) continue;
             *iter_x = v.x; *iter_y = v.y; *iter_z = v.z;
             ++iter_x; ++iter_y; ++iter_z; ++valid_count;
         }
     }
     modifier.resize(valid_count);
-    msg->width = valid_count;
-    msg->row_step = valid_count * msg->point_step;
+    msg->width = ordered ? out_width : valid_count;
+    msg->height = ordered ? out_height : 1;
+    msg->row_step = msg->width * msg->point_step;
     publisher->publish(std::move(msg));
 }
 
