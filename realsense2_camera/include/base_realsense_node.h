@@ -303,6 +303,8 @@ namespace realsense2_camera
         void startDynamicTf();
         void publishDynamicTransforms();
         void publishPointCloud(rs2::points f, const rclcpp::Time& t, const rs2::frameset& frameset);
+        void publishRawPointCloud(const rs2::depth_frame& depth, const rclcpp::Time& t,
+                                  const rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr& publisher);
         void publishOccupancyFrame(rs2::frame f, const rclcpp::Time& t);
         void publishLabeledPointCloud(rs2::labeled_points lpc, const rclcpp::Time& t);
         bool shouldPublishCameraInfo(const stream_index_pair& sip);
@@ -442,6 +444,10 @@ namespace realsense2_camera
         std::shared_ptr<AlignDepthFilter> _align_depth_filter;
         std::shared_ptr<PointcloudFilter> _pc_filter;
         std::vector<std::shared_ptr<NamedFilter>> _filters;
+        // KIWI: pointcloud_raw publishes depth/points, an XYZ cloud of the filtered depth before align_depth
+        bool _pointcloud_raw_enabled = false;
+        rs2::pointcloud _raw_pc;
+        rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr _raw_pc_publisher;
         std::vector<rs2::sensor> _dev_sensors;
         std::vector<std::unique_ptr<RosSensor>> _available_ros_sensors;
 

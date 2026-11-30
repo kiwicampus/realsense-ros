@@ -15,11 +15,14 @@
 #include "../include/base_realsense_node.h"
 #include "assert.h"
 #include <algorithm>
+#include <cmath>
 #include <mutex>
 #include <array>
 #include <geometry_msgs/msg/vector3_stamped.hpp>
 #include <rclcpp/clock.hpp>
 #include <fstream>
+#include <cstdio>
+#include <memory>
 #include <image_publisher.h>
 #include <sensor_msgs/msg/point_cloud2.hpp>
 #include <sensor_msgs/point_cloud2_iterator.hpp>
@@ -706,10 +709,17 @@ void BaseRealSenseNode::frame_callback(rs2::frame frame)
         rs2::video_frame original_infra2_frame = frameset.get_infrared_frame(2);
 
         ROS_DEBUG("num_filters: %d", static_cast<int>(_filters.size()));
+        rs2::depth_frame raw_depth_frame(nullptr);
+        // atomic copy: stopPublishers resets the member from the parameter thread
+        const auto raw_pc_publisher = std::atomic_load(&_raw_pc_publisher);
+        const bool want_raw_pc = raw_pc_publisher && raw_pc_publisher->get_subscription_count() > 0;
         for (auto filter_it : _filters)
         {
+            // KIWI: keep the filtered depth before align_depth replaces it
+            if (want_raw_pc && filter_it == _align_depth_filter) raw_depth_frame = frameset.get_depth_frame();
             frameset = filter_it->Process(frameset);
         }
+        if (raw_depth_frame) publishRawPointCloud(raw_depth_frame, t, raw_pc_publisher);
 
         ROS_DEBUG("List of frameset after applying filters: size: %d", static_cast<int>(frameset.size()));
         bool sent_depth_frame(false);
@@ -1047,6 +1057,52 @@ void BaseRealSenseNode::publishPointCloud(rs2::points pc, const rclcpp::Time& t,
         _latest_stereo_pointcloud_frame = std::move(_pc_filter->getLatestPointcloudMessage());
         _stereo_pointcloud_frame_available = true;
     }
+}
+
+void BaseRealSenseNode::publishRawPointCloud(const rs2::depth_frame& depth, const rclcpp::Time& t,
+                                             const rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr& publisher)
+{
+    // pc_subsample_fct is the total reduction from depth_profile, decimation included;
+    // decimation pads its output to a multiple of 4, so its order is the rounded width ratio
+    const int depth_width = depth.get_width(), depth_height = depth.get_height();
+    int orig_width = depth_width, orig_height = depth_height;
+    std::sscanf(_node.get_parameter("depth_module.depth_profile").as_string().c_str(), "%d%*[,x]%d", &orig_width, &orig_height);
+    const int decimation = std::max(1, static_cast<int>(std::lround(static_cast<double>(orig_width) / depth_width)));
+    const int stride = std::max<int>(1, _node.get_parameter("pc_subsample_fct").as_int() / decimation);
+    const int out_width = std::min(depth_width, orig_width / decimation) / stride;
+    const int out_height = std::min(depth_height, orig_height / decimation) / stride;
+    // same layout as the stock cloud: ordered keeps the zero depth points in the grid
+    const bool ordered = _node.get_parameter("pointcloud.ordered_pc").as_bool();
+    rs2::points points = _raw_pc.calculate(depth);
+    const rs2::vertex* vertices = points.get_vertices();
+    auto msg = std::make_unique<sensor_msgs::msg::PointCloud2>();
+    msg->header.stamp = t;
+    msg->header.frame_id = OPTICAL_FRAME_ID(DEPTH);
+    msg->height = 1;
+    msg->is_dense = !ordered;
+    sensor_msgs::PointCloud2Modifier modifier(*msg);
+    modifier.setPointCloud2FieldsByString(1, "xyz");
+    modifier.resize(static_cast<size_t>(out_width) * out_height);
+    sensor_msgs::PointCloud2Iterator<float> iter_x(*msg, "x");
+    sensor_msgs::PointCloud2Iterator<float> iter_y(*msg, "y");
+    sensor_msgs::PointCloud2Iterator<float> iter_z(*msg, "z");
+    size_t valid_count = 0;
+    for (int y = 0; y < out_height; ++y)
+    {
+        const rs2::vertex* row = vertices + static_cast<size_t>(y) * stride * depth_width;
+        for (int x = 0; x < out_width; ++x)
+        {
+            const rs2::vertex& v = row[static_cast<size_t>(x) * stride];
+            if (v.z <= 0 && !ordered) continue;
+            *iter_x = v.x; *iter_y = v.y; *iter_z = v.z;
+            ++iter_x; ++iter_y; ++iter_z; ++valid_count;
+        }
+    }
+    modifier.resize(valid_count);
+    msg->width = ordered ? out_width : valid_count;
+    msg->height = ordered ? out_height : 1;
+    msg->row_step = msg->width * msg->point_step;
+    publisher->publish(std::move(msg));
 }
 
 bool BaseRealSenseNode::shouldPublishCameraInfo(const stream_index_pair& sip)
