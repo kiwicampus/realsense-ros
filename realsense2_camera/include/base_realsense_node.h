@@ -303,7 +303,8 @@ namespace realsense2_camera
         void startDynamicTf();
         void publishDynamicTransforms();
         void publishPointCloud(rs2::points f, const rclcpp::Time& t, const rs2::frameset& frameset);
-        void publishRawPointCloud(const rs2::depth_frame& depth, const rclcpp::Time& t);
+        void publishRawPointCloud(const rs2::depth_frame& depth, const rclcpp::Time& t,
+                                  const rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr& publisher);
         void publishOccupancyFrame(rs2::frame f, const rclcpp::Time& t);
         void publishLabeledPointCloud(rs2::labeled_points lpc, const rclcpp::Time& t);
         bool shouldPublishCameraInfo(const stream_index_pair& sip);
@@ -447,10 +448,6 @@ namespace realsense2_camera
         bool _pointcloud_raw_enabled = false;
         rs2::pointcloud _raw_pc;
         rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr _raw_pc_publisher;
-        // raw cloud grid: orig depth / pc_subsample_fct, decimation included (resolved on the first frame)
-        bool _raw_pc_grid_resolved = false;
-        int _raw_pc_stride = 1, _raw_pc_out_width = 0, _raw_pc_out_height = 0;
-        void resolveRawPointCloudGrid(const rs2::depth_frame& depth);
         std::vector<rs2::sensor> _dev_sensors;
         std::vector<std::unique_ptr<RosSensor>> _available_ros_sensors;
 

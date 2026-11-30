@@ -22,6 +22,7 @@
 #include <rclcpp/clock.hpp>
 #include <fstream>
 #include <cstdio>
+#include <memory>
 #include <image_publisher.h>
 #include <sensor_msgs/msg/point_cloud2.hpp>
 #include <sensor_msgs/point_cloud2_iterator.hpp>
@@ -709,14 +710,16 @@ void BaseRealSenseNode::frame_callback(rs2::frame frame)
 
         ROS_DEBUG("num_filters: %d", static_cast<int>(_filters.size()));
         rs2::depth_frame raw_depth_frame(nullptr);
-        const bool want_raw_pc = _raw_pc_publisher && _raw_pc_publisher->get_subscription_count() > 0;
+        // atomic copy: stopPublishers resets the member from the parameter thread
+        const auto raw_pc_publisher = std::atomic_load(&_raw_pc_publisher);
+        const bool want_raw_pc = raw_pc_publisher && raw_pc_publisher->get_subscription_count() > 0;
         for (auto filter_it : _filters)
         {
             // KIWI: keep the filtered depth before align_depth replaces it
             if (want_raw_pc && filter_it == _align_depth_filter) raw_depth_frame = frameset.get_depth_frame();
             frameset = filter_it->Process(frameset);
         }
-        if (raw_depth_frame) publishRawPointCloud(raw_depth_frame, t);
+        if (raw_depth_frame) publishRawPointCloud(raw_depth_frame, t, raw_pc_publisher);
 
         ROS_DEBUG("List of frameset after applying filters: size: %d", static_cast<int>(frameset.size()));
         bool sent_depth_frame(false);
@@ -1056,53 +1059,20 @@ void BaseRealSenseNode::publishPointCloud(rs2::points pc, const rclcpp::Time& t,
     }
 }
 
-void BaseRealSenseNode::resolveRawPointCloudGrid(const rs2::depth_frame& depth)
+void BaseRealSenseNode::publishRawPointCloud(const rs2::depth_frame& depth, const rclcpp::Time& t,
+                                             const rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr& publisher)
 {
-    _raw_pc_grid_resolved = true;
+    // pc_subsample_fct is the total reduction from depth_profile, decimation included;
+    // decimation pads its output to a multiple of 4, so its order is the rounded width ratio
     const int depth_width = depth.get_width(), depth_height = depth.get_height();
-    _raw_pc_stride = 1; _raw_pc_out_width = depth_width; _raw_pc_out_height = depth_height;
-    int total = 1, orig_width = 0, orig_height = 0, fps = 0;
-    std::string profile;
-    try
-    {
-        total = std::max<int>(1, _node.get_parameter("pc_subsample_fct").as_int());
-        profile = _node.get_parameter("depth_module.depth_profile").as_string();
-    }
-    catch (const std::exception& e)
-    {
-        ROS_WARN_STREAM("depth/points: cannot read pc_subsample_fct or depth_module.depth_profile (" << e.what() << "), publishing the decimated grid");
-        return;
-    }
-    if (std::sscanf(profile.c_str(), "%d,%d,%d", &orig_width, &orig_height, &fps) < 2 || orig_width < depth_width || depth_width <= 0)
-    {
-        ROS_WARN_STREAM("depth/points: cannot parse depth_module.depth_profile=\"" << profile << "\", publishing the decimated grid");
-        return;
-    }
-    // the decimation filter pads both sides up to a multiple of 4, so round the ratio
+    int orig_width = depth_width, orig_height = depth_height;
+    std::sscanf(_node.get_parameter("depth_module.depth_profile").as_string().c_str(), "%d%*[,x]%d", &orig_width, &orig_height);
     const int decimation = std::max(1, static_cast<int>(std::lround(static_cast<double>(orig_width) / depth_width)));
-    if (total < decimation)
-    {
-        ROS_WARN_STREAM("depth/points: pc_subsample_fct " << total << " is finer than the decimation order " << decimation << ", publishing the decimated grid");
-        total = decimation;
-    }
-    if (total % decimation != 0)
-    {
-        ROS_WARN_STREAM("depth/points: pc_subsample_fct " << total << " is not a multiple of the decimation order " << decimation << ", using " << total - total % decimation);
-        total -= total % decimation;
-    }
-    _raw_pc_stride = total / decimation;
-    _raw_pc_out_width = std::min(orig_width / total, depth_width / _raw_pc_stride);
-    _raw_pc_out_height = std::min(orig_height / total, depth_height / _raw_pc_stride);
-    ROS_INFO_STREAM("depth/points: depth " << orig_width << "x" << orig_height << ", decimation " << decimation
-                    << ", pc_subsample_fct " << total << " -> " << _raw_pc_out_width << "x" << _raw_pc_out_height);
-}
-
-void BaseRealSenseNode::publishRawPointCloud(const rs2::depth_frame& depth, const rclcpp::Time& t)
-{
-    if (!_raw_pc_grid_resolved) resolveRawPointCloudGrid(depth);
+    const int stride = std::max<int>(1, _node.get_parameter("pc_subsample_fct").as_int() / decimation);
+    const int out_width = std::min(depth_width, orig_width / decimation) / stride;
+    const int out_height = std::min(depth_height, orig_height / decimation) / stride;
     rs2::points points = _raw_pc.calculate(depth);
     const rs2::vertex* vertices = points.get_vertices();
-    const size_t depth_width = depth.get_width();
     auto msg = std::make_unique<sensor_msgs::msg::PointCloud2>();
     msg->header.stamp = t;
     msg->header.frame_id = OPTICAL_FRAME_ID(DEPTH);
@@ -1110,17 +1080,17 @@ void BaseRealSenseNode::publishRawPointCloud(const rs2::depth_frame& depth, cons
     msg->is_dense = true;
     sensor_msgs::PointCloud2Modifier modifier(*msg);
     modifier.setPointCloud2FieldsByString(1, "xyz");
-    modifier.resize(static_cast<size_t>(_raw_pc_out_width) * _raw_pc_out_height);
+    modifier.resize(static_cast<size_t>(out_width) * out_height);
     sensor_msgs::PointCloud2Iterator<float> iter_x(*msg, "x");
     sensor_msgs::PointCloud2Iterator<float> iter_y(*msg, "y");
     sensor_msgs::PointCloud2Iterator<float> iter_z(*msg, "z");
     size_t valid_count = 0;
-    for (int y = 0; y < _raw_pc_out_height; ++y)
+    for (int y = 0; y < out_height; ++y)
     {
-        const rs2::vertex* row = vertices + static_cast<size_t>(y) * _raw_pc_stride * depth_width;
-        for (int x = 0; x < _raw_pc_out_width; ++x)
+        const rs2::vertex* row = vertices + static_cast<size_t>(y) * stride * depth_width;
+        for (int x = 0; x < out_width; ++x)
         {
-            const rs2::vertex& v = row[static_cast<size_t>(x) * _raw_pc_stride];
+            const rs2::vertex& v = row[static_cast<size_t>(x) * stride];
             if (v.z <= 0) continue;
             *iter_x = v.x; *iter_y = v.y; *iter_z = v.z;
             ++iter_x; ++iter_y; ++iter_z; ++valid_count;
@@ -1129,7 +1099,7 @@ void BaseRealSenseNode::publishRawPointCloud(const rs2::depth_frame& depth, cons
     modifier.resize(valid_count);
     msg->width = valid_count;
     msg->row_step = valid_count * msg->point_step;
-    _raw_pc_publisher->publish(std::move(msg));
+    publisher->publish(std::move(msg));
 }
 
 bool BaseRealSenseNode::shouldPublishCameraInfo(const stream_index_pair& sip)

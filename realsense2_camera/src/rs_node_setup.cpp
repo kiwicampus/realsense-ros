@@ -194,7 +194,7 @@ void BaseRealSenseNode::stopPublishers(const std::vector<stream_profile>& profil
             _info_publishers.erase(sip);
             _depth_aligned_image_publishers.erase(sip);
             _depth_aligned_info_publisher.erase(sip);
-            if (sip == DEPTH) { _raw_pc_publisher.reset(); _raw_pc_grid_resolved = false; }
+            if (sip == DEPTH) std::atomic_store(&_raw_pc_publisher, decltype(_raw_pc_publisher)());
             if(profile.stream_type() == RS2_STREAM_LABELED_POINT_CLOUD && _labeled_pointcloud_publisher)
             {
                 _labeled_pointcloud_publisher.reset();
@@ -296,8 +296,8 @@ void BaseRealSenseNode::startPublishers(const std::vector<stream_profile>& profi
 
                 if (sip == DEPTH && _pointcloud_raw_enabled)
                 {
-                    _raw_pc_publisher = _node.create_publisher<sensor_msgs::msg::PointCloud2>(stream_name + "/points",
-                                            rclcpp::QoS(rclcpp::QoSInitialization::from_rmw(qos), qos));
+                    std::atomic_store(&_raw_pc_publisher, _node.create_publisher<sensor_msgs::msg::PointCloud2>(stream_name + "/points",
+                                            rclcpp::QoS(rclcpp::QoSInitialization::from_rmw(qos), qos)));
                 }
 
                 if (_align_depth_filter->is_enabled() && (sip != DEPTH) && sip.second < 2)
