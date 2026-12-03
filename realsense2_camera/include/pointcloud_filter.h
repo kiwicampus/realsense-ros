@@ -34,6 +34,9 @@ namespace realsense2_camera
             void Publish(rs2::points pc, const rclcpp::Time& t, const rs2::frameset& frameset, const std::string& frame_id, bool publish_immediately = true);
             rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr getPointcloudPublisher() { return _pointcloud_publisher; }
             sensor_msgs::msg::PointCloud2::UniquePtr getLatestPointcloudMessage() { return std::make_unique<sensor_msgs::msg::PointCloud2>(_msg_pointcloud); }
+            // KIWI: ordered_pc as set on this filter. Its parameter prefix is the processing block's
+            // name ("pointcloud", or "pointcloud__neon_" on arm64), so read it here, not by name.
+            bool isOrdered() const { return _ordered_pc; }
 
             // KIWI: Make it public so we can get it in the get coords service call
             sensor_msgs::msg::PointCloud2 _msg_pointcloud;

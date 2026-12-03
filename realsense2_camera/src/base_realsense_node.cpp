@@ -1071,8 +1071,10 @@ void BaseRealSenseNode::publishRawPointCloud(const rs2::depth_frame& depth, cons
     const int stride = std::max<int>(1, _node.get_parameter("pc_subsample_fct").as_int() / decimation);
     const int out_width = std::min(depth_width, orig_width / decimation) / stride;
     const int out_height = std::min(depth_height, orig_height / decimation) / stride;
-    // same layout as the stock cloud: ordered keeps the zero depth points in the grid
-    const bool ordered = _node.get_parameter("pointcloud.ordered_pc").as_bool();
+    // same layout as the stock cloud: ordered keeps the zero depth points in the grid.
+    // Read from the filter: on arm64 the parameter is pointcloud__neon_.ordered_pc, and
+    // get_parameter on the plain name would throw and drop the whole frameset.
+    const bool ordered = _pc_filter && _pc_filter->isOrdered();
     rs2::points points = _raw_pc.calculate(depth);
     const rs2::vertex* vertices = points.get_vertices();
     auto msg = std::make_unique<sensor_msgs::msg::PointCloud2>();
