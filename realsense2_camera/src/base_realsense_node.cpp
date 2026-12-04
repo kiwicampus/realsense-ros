@@ -719,7 +719,11 @@ void BaseRealSenseNode::frame_callback(rs2::frame frame)
             if (want_raw_pc && filter_it == _align_depth_filter) raw_depth_frame = frameset.get_depth_frame();
             frameset = filter_it->Process(frameset);
         }
-        if (raw_depth_frame) publishRawPointCloud(raw_depth_frame, t, raw_pc_publisher);
+        if (raw_depth_frame)
+        {
+            publishRawPointCloud(raw_depth_frame, original_depth_frame.get_width(), original_depth_frame.get_height(),
+                                 t, raw_pc_publisher);
+        }
 
         ROS_DEBUG("List of frameset after applying filters: size: %d", static_cast<int>(frameset.size()));
         bool sent_depth_frame(false);
@@ -1059,21 +1063,21 @@ void BaseRealSenseNode::publishPointCloud(rs2::points pc, const rclcpp::Time& t,
     }
 }
 
-void BaseRealSenseNode::publishRawPointCloud(const rs2::depth_frame& depth, const rclcpp::Time& t,
+void BaseRealSenseNode::publishRawPointCloud(const rs2::depth_frame& depth, int orig_width, int orig_height,
+                                             const rclcpp::Time& t,
                                              const rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr& publisher)
 {
-    // pc_subsample_fct is the total reduction from depth_profile, decimation included;
+    // pc_subsample_fct is the total reduction from the sensor profile, decimation included;
     // decimation pads its output to a multiple of 4, so its order is the rounded width ratio
     const int depth_width = depth.get_width(), depth_height = depth.get_height();
-    int orig_width = depth_width, orig_height = depth_height;
-    std::sscanf(_node.get_parameter("depth_module.depth_profile").as_string().c_str(), "%d%*[,x]%d", &orig_width, &orig_height);
     const int decimation = std::max(1, static_cast<int>(std::lround(static_cast<double>(orig_width) / depth_width)));
-    const int stride = std::max<int>(1, _node.get_parameter("pc_subsample_fct").as_int() / decimation);
+    // Settings read from the filter, not by parameter name: this runs per frame, and a name
+    // lookup that throws (on arm64 the prefix is pointcloud__neon_) drops the whole frameset.
+    const int subsample = _pc_filter ? _pc_filter->subsampleFactor() : 1;
+    const int stride = std::max(1, subsample / decimation);
     const int out_width = std::min(depth_width, orig_width / decimation) / stride;
     const int out_height = std::min(depth_height, orig_height / decimation) / stride;
     // same layout as the stock cloud: ordered keeps the zero depth points in the grid.
-    // Read from the filter: on arm64 the parameter is pointcloud__neon_.ordered_pc, and
-    // get_parameter on the plain name would throw and drop the whole frameset.
     const bool ordered = _pc_filter && _pc_filter->isOrdered();
     rs2::points points = _raw_pc.calculate(depth);
     const rs2::vertex* vertices = points.get_vertices();

@@ -303,7 +303,8 @@ namespace realsense2_camera
         void startDynamicTf();
         void publishDynamicTransforms();
         void publishPointCloud(rs2::points f, const rclcpp::Time& t, const rs2::frameset& frameset);
-        void publishRawPointCloud(const rs2::depth_frame& depth, const rclcpp::Time& t,
+        // orig_width/orig_height: size of the depth frame before any filter (the sensor profile)
+        void publishRawPointCloud(const rs2::depth_frame& depth, int orig_width, int orig_height, const rclcpp::Time& t,
                                   const rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr& publisher);
         void publishOccupancyFrame(rs2::frame f, const rclcpp::Time& t);
         void publishLabeledPointCloud(rs2::labeled_points lpc, const rclcpp::Time& t);

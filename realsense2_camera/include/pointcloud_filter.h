@@ -37,6 +37,8 @@ namespace realsense2_camera
             // KIWI: ordered_pc as set on this filter. Its parameter prefix is the processing block's
             // name ("pointcloud", or "pointcloud__neon_" on arm64), so read it here, not by name.
             bool isOrdered() const { return _ordered_pc; }
+            // KIWI: pc_subsample_fct as set on this filter, so callers per frame need no parameter lookup.
+            int subsampleFactor() const { return _pc_subsample_fct; }
 
             // KIWI: Make it public so we can get it in the get coords service call
             sensor_msgs::msg::PointCloud2 _msg_pointcloud;
