@@ -118,6 +118,10 @@ void BaseRealSenseNode::getParameters()
     _stereo_depth_publish_rate = _parameters->setParam<double>(param_name, -1.0); // -1 means use default FPS
     _parameters_names.push_back(param_name);
 
+    param_name = std::string("pointcloud_raw");
+    _pointcloud_raw_enabled = _parameters->setParam<bool>(param_name, false);
+    _parameters_names.push_back(param_name);
+
     param_name = std::string("tf_prefix");
     _tf_prefix = _parameters->setParam<std::string>(param_name, "");
     _parameters_names.push_back(param_name);
