@@ -286,6 +286,10 @@ void BaseRealSenseNode::startPublishers(const std::vector<stream_profile>& profi
                     ROS_DEBUG_STREAM("image transport publisher was created for topic" << image_raw.str());
                 }
                 #endif
+                // Kiwi added: also write the frame to shared memory, announced on "<topic>_shm".
+                // Each output only publishes while it has subscribers.
+                _image_publishers[sip] = std::make_shared<image_shm_publisher>(
+                    _node, image_raw.str() + "_shm", qos, _image_publishers[sip]);
 
                 // create cameraInfo publishers only for non-SC streams
                 if(shouldPublishCameraInfo(sip))
@@ -326,6 +330,8 @@ void BaseRealSenseNode::startPublishers(const std::vector<stream_profile>& profi
                         ROS_DEBUG_STREAM("image transport publisher was created for topic " << aligned_image_raw.str());
                     }
                     #endif
+                    _depth_aligned_image_publishers[sip] = std::make_shared<image_shm_publisher>(
+                        _node, aligned_image_raw.str() + "_shm", qos, _depth_aligned_image_publishers[sip]);
                     _depth_aligned_info_publisher[sip] = _node.create_publisher<sensor_msgs::msg::CameraInfo>(aligned_camera_info.str(),
                                                       rclcpp::QoS(rclcpp::QoSInitialization::from_rmw(info_qos), info_qos));
                 }
