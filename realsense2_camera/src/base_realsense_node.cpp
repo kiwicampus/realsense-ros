@@ -713,6 +713,8 @@ void BaseRealSenseNode::frame_callback(rs2::frame frame)
         // atomic copy: stopPublishers resets the member from the parameter thread
         const auto raw_pc_publisher = std::atomic_load(&_raw_pc_publisher);
         const bool want_raw_pc = raw_pc_publisher && raw_pc_publisher->get_subscription_count() > 0;
+        if (_pc_filter && original_depth_frame)
+            _pc_filter->setOriginalDepthSize(original_depth_frame.get_width(), original_depth_frame.get_height());
         for (auto filter_it : _filters)
         {
             // KIWI: keep the filtered depth before align_depth replaces it
