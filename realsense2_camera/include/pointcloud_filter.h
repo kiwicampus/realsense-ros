@@ -39,12 +39,15 @@ namespace realsense2_camera
             bool isOrdered() const { return _ordered_pc; }
             // KIWI: pc_subsample_fct as set on this filter, so callers per frame need no parameter lookup.
             int subsampleFactor() const { return _pc_subsample_fct; }
+            // KIWI: sensor depth size before decimation; pc_subsample_fct is the total reduction from it
+            void setOriginalDepthSize(int w, int h) { _orig_depth_width = w; _orig_depth_height = h; }
 
             // KIWI: Make it public so we can get it in the get coords service call
             sensor_msgs::msg::PointCloud2 _msg_pointcloud;
             //DO NOT WRITE THIS VARIABLE, ONLY READ OPERATIONS ARE ALLOWED
             std::atomic<rs2::vertex*> _vertex;
             rs2_intrinsics _depth_intrin;
+            int _orig_depth_width = 0, _orig_depth_height = 0;
 
         private:
             void setParameters();

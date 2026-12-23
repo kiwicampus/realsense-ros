@@ -173,9 +173,14 @@ void PointcloudFilter::Publish(rs2::points pc, const rclcpp::Time& t, const rs2:
     modifier.setPointCloud2FieldsByString(1, "xyz");
     modifier.resize(pc.size());
 
-    // KIWI: subsampled grid (pc_subsample_fct); width/height are overwritten below when !_ordered_pc
-    msg_pointcloud->width = _depth_intrin.width / _pc_subsample_fct;
-    msg_pointcloud->height = _depth_intrin.height / _pc_subsample_fct;
+    // KIWI: subsampled grid (pc_subsample_fct, decimation included, as depth/points); width/height are
+    // overwritten below when !_ordered_pc
+    const int orig_w = _orig_depth_width > 0 ? _orig_depth_width : _depth_intrin.width;
+    const int orig_h = _orig_depth_height > 0 ? _orig_depth_height : _depth_intrin.height;
+    const int decimation = std::max(1, static_cast<int>(std::lround(static_cast<double>(orig_w) / _depth_intrin.width)));
+    const int stride = std::max(1, _pc_subsample_fct / decimation);
+    msg_pointcloud->width = std::min(_depth_intrin.width, orig_w / decimation) / stride;
+    msg_pointcloud->height = std::min(_depth_intrin.height, orig_h / decimation) / stride;
     msg_pointcloud->is_dense = !_ordered_pc;
 
     // KIWI: real world coords = vertex at pixel (0,0) + requested pixel index (read by get coords service)
@@ -188,7 +193,6 @@ void PointcloudFilter::Publish(rs2::points pc, const rclcpp::Time& t, const rs2:
     }
 
     size_t valid_count(0);
-    const int resize_fct_2 = _pc_subsample_fct * _pc_subsample_fct;
     if (use_texture)
     {
         rs2::video_frame texture_frame = (*texture_frame_itr).as<rs2::video_frame>();
@@ -227,7 +231,7 @@ void PointcloudFilter::Publish(rs2::points pc, const rclcpp::Time& t, const rs2:
         {
             for (size_t x = 0; x < msg_pointcloud->width; x++)
             {
-                const int idx = y * msg_pointcloud->width * resize_fct_2 + x * _pc_subsample_fct;
+                const int idx = (y * _depth_intrin.width + x) * stride;
                 const rs2::vertex* v = vertex + idx;
                 float i((color_point + idx)->u);
                 float j((color_point + idx)->v);
@@ -268,7 +272,7 @@ void PointcloudFilter::Publish(rs2::points pc, const rclcpp::Time& t, const rs2:
         {
             for (size_t x = 0; x < msg_pointcloud->width; x++)
             {
-                const rs2::vertex* v = vertex + (y * msg_pointcloud->width * resize_fct_2 + x * _pc_subsample_fct);
+                const rs2::vertex* v = vertex + (y * _depth_intrin.width + x) * stride;
                 if (v->z > 0 || _ordered_pc)
                 {
                     *iter_x = v->x;
