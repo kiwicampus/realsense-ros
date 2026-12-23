@@ -119,6 +119,7 @@ find_package(tf2 REQUIRED)
 find_package(tf2_geometry_msgs REQUIRED)
 find_package(diagnostic_updater REQUIRED)
 find_package(OpenCV REQUIRED COMPONENTS core)
+find_package(shm_ros REQUIRED)
 
 find_package(rclcpp_components REQUIRED)
 if(TARGET rclcpp_components::component)
@@ -285,6 +286,7 @@ else()
 endif()
 
 list(APPEND link_libraries ${OpenCV_LIBS})  # add OpenCV libs to link_libraries
+list(APPEND link_libraries shm_ros::shm_ros_core)  # Kiwi: <topic>_shm publishers
 
 target_link_libraries(${PROJECT_NAME}
     ${link_libraries}
@@ -306,6 +308,7 @@ set(dependencies
   tf2_ros
   tf2_geometry_msgs
   diagnostic_updater
+  shm_ros
 )
 
 set (targets
@@ -324,6 +327,7 @@ set (targets
   tf2_ros::tf2_ros
   tf2_geometry_msgs::tf2_geometry_msgs
   diagnostic_updater::diagnostic_updater
+  ${shm_ros_TARGETS}  # Kiwi: ShmImage typesupport for the <topic>_shm announcements
 )
 
 if (BUILD_ACCELERATE_GPU_WITH_GLSL)
